@@ -1,1 +1,1 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","buildCommand":"pnpm run build:vercel","framework":"vite","outputDirectory":"dist/public","rewrites":[{"destination":"/index.html","source":"/roadmap"}]}
+{"$schema":"https://openapi.vercel.sh/vercel.json","buildCommand":"pnpm run build:vercel","framework":"vite","outputDirectory":"dist/public","rewrites":[{"destination":"/index.html","source":"/roadmap"},{"destination":"/index.html","source":"/trackers"},{"destination":"/index.html","source":"/trackers/celery-juice"}]}
