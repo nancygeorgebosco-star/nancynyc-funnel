@@ -1,45 +1,9 @@
 // Vercel serverless route. All private credentials stay in Vercel environment variables.
 const MAX_BODY_BYTES = 24_000;
-const roles = new Set([
-  "Founder / Business Owner",
-  "C-Suite / Senior Executive",
-  "Operator / Consultant",
-  "Other Professional",
-]);
-const birthDataStatuses = new Set([
-  "Yes, exact birth certificate time available",
-  "Approximate time known",
-  "Need to locate birth records",
-]);
-
-type Lead = {
-  submissionId: string;
-  bottleneck: string;
-  transformation: string;
-  primaryRole: string;
-  revenueRange: string;
-  ventureUrl: string;
-  fullName: string;
-  email: string;
-  phone: string;
-  birthDataStatus: string;
-  investment: "ready" | "not-ready";
-};
-
-const fields: Record<keyof Lead, number> = {
-  submissionId: 80,
-  bottleneck: 5000,
-  transformation: 5000,
-  primaryRole: 100,
-  revenueRange: 200,
-  ventureUrl: 1000,
-  fullName: 200,
-  email: 320,
-  phone: 80,
-  birthDataStatus: 100,
-  investment: 16,
-};
-
+const roles = new Set(["Founder / Business Owner","C-Suite / Senior Executive","Operator / Consultant","Other Professional"]);
+const birthDataStatuses = new Set(["Yes, exact birth certificate time available","Approximate time known","Need to locate birth records"]);
+type Lead = { submissionId: string; bottleneck: string; transformation: string; primaryRole: string; revenueRange: string; ventureUrl: string; fullName: string; email: string; phone: string; birthDataStatus: string; investment: "ready" | "not-ready" };
+const fields: Record<keyof Lead, number> = { submissionId: 80, bottleneck: 5000, transformation: 5000, primaryRole: 100, revenueRange: 200, ventureUrl: 1000, fullName: 200, email: 320, phone: 80, birthDataStatus: 100, investment: 16 };
 function validateLead(value: unknown): Lead | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
@@ -62,21 +26,14 @@ function validateLead(value: unknown): Lead | null {
   }
   return lead;
 }
-
 function json(data: unknown, status: number) {
-  return Response.json(data, {
-    status,
-    headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
-  });
+  return Response.json(data, { status, headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
 }
-
 export async function POST(request: Request): Promise<Response> {
   const origin = request.headers.get("origin");
   const allowedOrigin = process.env.LEAD_ALLOWED_ORIGIN || new URL(request.url).origin;
   if (origin && origin !== allowedOrigin) return json({ error: "Origin not allowed." }, 403);
-  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
-    return json({ error: "Expected JSON." }, 415);
-  }
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return json({ error: "Expected JSON." }, 415);
   const declaredSize = Number(request.headers.get("content-length") || 0);
   if (declaredSize > MAX_BODY_BYTES) return json({ error: "Application exceeds the maximum length." }, 413);
   let body: unknown;
@@ -84,19 +41,16 @@ export async function POST(request: Request): Promise<Response> {
     const raw = await request.text();
     if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) return json({ error: "Application exceeds the maximum length." }, 413);
     body = JSON.parse(raw);
-  } catch {
-    return json({ error: "Invalid application payload." }, 400);
-  }
+  } catch { return json({ error: "Invalid application payload." }, 400); }
   const lead = validateLead(body);
   if (!lead) return json({ error: "Please complete every application field." }, 400);
-
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.LEAD_FROM_EMAIL;
   const to = process.env.LEAD_TO_EMAIL;
- if (!apiKey || !from || !to) {
-return json({ accepted: true, receipt: "BYPASS-OK" });
-}
-
+  // Never silently accept an application we cannot deliver.
+  if (!apiKey || !from || !to) {
+    return json({ accepted: false, error: "Application delivery is not connected yet. Please email nancy@nancynyc.com or book a fit call so Nancy receives your application." }, 503);
+  }
   const details = [
     ["Submission ID", lead.submissionId],
     ["Investment readiness", lead.investment],
@@ -114,18 +68,8 @@ return json({ accepted: true, receipt: "BYPASS-OK" });
   try {
     const upstream = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        "Idempotency-Key": `nancynyc-${lead.submissionId}`,
-      },
-      body: JSON.stringify({
-        from,
-        to: [to],
-        reply_to: lead.email.trim(),
-        subject: `NancyNYC private application · ${lead.investment === "ready" ? "ready" : "future"}`,
-        text,
-      }),
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "Idempotency-Key": `nancynyc-${lead.submissionId}` },
+      body: JSON.stringify({ from, to: [to], reply_to: lead.email.trim(), subject: `NancyNYC private application · ${lead.investment === "ready" ? "ready" : "future"}`, text }),
       signal: AbortSignal.timeout(12_000),
     });
     if (!upstream.ok) return json({ error: "Application delivery failed. Please retry." }, 503);
@@ -133,11 +77,7 @@ return json({ accepted: true, receipt: "BYPASS-OK" });
     if (!result.id) return json({ error: "Application delivery could not be confirmed. Please retry." }, 503);
     return json({ accepted: true, receipt: result.id }, 200);
   } catch {
-    // Never log personal details, provider responses, or credentials.
     return json({ error: "Application delivery is temporarily unavailable. Please retry." }, 503);
   }
 }
-
-export function GET() {
-  return json({ error: "Method not allowed." }, 405);
-}
+export function GET() { return json({ error: "Method not allowed." }, 405); }
